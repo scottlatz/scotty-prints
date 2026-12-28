@@ -1,23 +1,269 @@
-<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name=theme-color content="#f2f1ed"><title>Scotty Prints</title>
-<link rel=stylesheet href="studio.css?v=6">
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#131211">
+  <meta name="description" content="Process photos in a tactile browser darkroom with classic film stocks, enlarger controls, instant and 35mm film frames, contact sheet archiving, and four-color e-ink proofs.">
+  <title>Scotty Prints Darkroom</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23131211'/%3E%3Cg transform='translate(5 6) skewX(-10)'%3E%3Crect x='0' width='5.5' height='20' fill='%23dc4d34'/%3E%3Crect x='5.5' width='5.5' height='20' fill='%23e88a34'/%3E%3Crect x='11' width='5.5' height='20' fill='%23e5be4f'/%3E%3Crect x='16.5' width='5.5' height='20' fill='%23438582'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="stylesheet" href="studio.css?v=7">
+</head>
 <body>
-<header><button id=home><b></b>Scotty Prints</button><button id=history><i data-i=stack></i>My prints</button></header>
-<main id=studio>
-<div class=stage><div id=card>
-<canvas id=frame width=1080 height=1080 tabindex=0 aria-label="Photo. Drag to reframe."></canvas>
-<input id=caption maxlength=36 placeholder="Add a caption" aria-label="Optional caption" autocomplete=off enterkeyhint=done>
-</div></div>
-<div class=controls>
-<div id=start><button id=choose class=primary><i data-i=photo></i>Choose a photo</button><button id=demo>Try this photo</button></div>
-<div id=edit hidden><button id=make class=primary><span class=dot></span>Make print</button>
-<div class=row><button id=replace>Change photo</button><button id=fit>Fit whole photo</button></div></div>
-<div id=ready hidden><div class=row><button class=primary id=share><i data-i=share></i>Share print</button><button id=download title="Download print" aria-label="Download print"><i data-i=download></i></button></div>
-<div class=row><button id=ink>Preview e-ink</button><button id=again>New print</button></div></div>
-</div></main>
-<section id=saved hidden><div class=row><h2>My prints</h2><button id=return>Done</button></div><div id=grid></div><p id=empty>Your prints will appear here.</p><button id=add class=primary><i data-i=plus></i>New print</button></section>
-<footer><button id=details>About Scotty Prints</button></footer>
-<dialog id=info><h2>Scotty Prints</h2><p>Pick a photo, slide it into place and write something in the white border if you like. Make print saves a digital copy in this browser. Share sends the framed image.</p><p>Preview e-ink shows an approximate four-color display. This build can’t write to the magnet.</p><button id=closeInfo class=primary>Done</button></dialog>
-<dialog id=proof><h2>E-ink preview</h2><canvas id=sim width=240 height=240></canvas><p>Four-color simulation. Only the square photo would go on the display. Magnet writing is unavailable.</p><button class=primary id=closeProof>Done</button></dialog>
-<dialog id=remove><h2>Delete this print?</h2><p>Your original photo will stay in Photos.</p><div class=row><button id=cancel>Cancel</button><button id=confirmDelete>Delete</button></div></dialog>
-<div id=toast role=status hidden></div><input id=file type=file accept="image/*" hidden>
-<script src="studio.js?v=6"></script></body></html>
+  <header class="topbar">
+    <h1 class="brand-heading">
+      <button id="home" class="brand" type="button" aria-label="Scotty Prints Darkroom home">
+        <span class="brand-stripe" aria-hidden="true"></span>
+        <span class="brand-title">Scotty Prints</span>
+        <span class="brand-tag">DARKROOM</span>
+      </button>
+    </h1>
+    <div class="topbar-actions">
+      <button id="safelight" class="nav-pill" type="button" aria-pressed="false" aria-label="Toggle safelight mode">
+        <span class="lamp-dot" aria-hidden="true"></span>
+        <span>Safelight</span>
+      </button>
+      <button id="history" class="nav-pill" type="button">
+        <span class="icon-slot" data-icon="grid" aria-hidden="true"></span>
+        <span>Contact sheet</span>
+        <span id="historyCount" class="count-badge" hidden>0</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="studio" class="mode-start">
+    <section id="stageArea" class="stage-area" aria-label="Darkroom easel">
+      <div class="easel-wrap">
+        <div id="easelStack" class="easel-stack" aria-hidden="true">
+          <div class="stack-print stack-back"></div>
+          <div class="stack-print stack-mid"></div>
+        </div>
+
+        <div id="card" class="print-card" data-frame="instant">
+          <div class="film-strip film-strip-top" aria-hidden="true">
+            <span class="edge-code">SCOTTY 400</span>
+            <span class="sprockets"></span>
+            <span class="edge-code">24A</span>
+          </div>
+          <div class="canvas-well">
+            <canvas id="frame" width="1080" height="1080" tabindex="0" aria-label="Photo easel. Drag to pan, scroll to zoom, or use arrow keys."></canvas>
+            <div class="compare-badge" id="compareBadge" hidden>ORIGINAL</div>
+          </div>
+          <div class="caption-area">
+            <input id="caption" type="text" maxlength="36" placeholder="Add a caption" aria-label="Optional print caption" autocomplete="off" enterkeyhint="done">
+            <span class="plate-meta" id="plateMeta" aria-hidden="true"></span>
+          </div>
+          <div class="film-strip film-strip-bottom" aria-hidden="true">
+            <span class="edge-code">SAFETY FILM</span>
+            <span class="sprockets"></span>
+            <span class="edge-code">▶ 25</span>
+          </div>
+        </div>
+
+        <figure id="readyCard" class="ready-card" hidden>
+          <div class="ready-frame">
+            <img id="developedImg" alt="Developed darkroom print">
+          </div>
+          <figcaption id="bathProgress" class="bath-progress" aria-live="polite">
+            <span data-stage="0">Developer</span>
+            <span class="stage-sep" aria-hidden="true">·</span>
+            <span data-stage="1">Stop</span>
+            <span class="stage-sep" aria-hidden="true">·</span>
+            <span data-stage="2">Fix</span>
+            <span class="stage-sep" aria-hidden="true">·</span>
+            <span data-stage="3">Ready</span>
+          </figcaption>
+        </figure>
+      </div>
+
+      <div id="readoutBar" class="readout-bar" hidden>
+        <span id="recipeReadout" class="recipe-readout">NAT · +0.0 EV · G2.5 · 1.0×</span>
+        <button id="compare" class="compare-btn" type="button" aria-pressed="false">
+          <span class="icon-slot" data-icon="eye" aria-hidden="true"></span>
+          <span>Hold to compare</span>
+        </button>
+      </div>
+
+      <div id="startControls" class="start-controls">
+        <p class="start-note">Load a digital negative, dial chemistry and exposure, then develop an archival print.</p>
+        <div class="start-buttons">
+          <button id="choose" class="primary-btn" type="button">
+            <span class="icon-slot" data-icon="photo" aria-hidden="true"></span>
+            <span>Choose a photo</span>
+          </button>
+          <button id="demo" class="secondary-btn" type="button">Try sample photo</button>
+        </div>
+      </div>
+
+      <div id="readyControls" class="ready-controls" hidden>
+        <p id="readyStamp" class="ready-stamp"></p>
+        <div class="ready-primary-row">
+          <button id="share" class="primary-btn" type="button">
+            <span class="icon-slot" data-icon="share" aria-hidden="true"></span>
+            <span>Share print</span>
+          </button>
+          <button id="download" class="icon-btn" type="button" title="Download PNG" aria-label="Download PNG">
+            <span class="icon-slot" data-icon="download" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="ready-secondary-row">
+          <button id="editAgain" class="ghost-btn" type="button">Edit in darkroom</button>
+          <button id="ink" class="ghost-btn" type="button">E-ink proof</button>
+          <button id="again" class="ghost-btn" type="button">New print</button>
+        </div>
+      </div>
+    </section>
+
+    <aside id="console" class="console-deck" aria-label="Darkroom console" hidden>
+      <div class="console-tabs" role="tablist" aria-label="Darkroom tools">
+        <button id="tabChemistry" class="console-tab" role="tab" type="button" aria-selected="true" aria-controls="panelChemistry" data-tab="chemistry">Chemistry</button>
+        <button id="tabEnlarger" class="console-tab" role="tab" type="button" aria-selected="false" aria-controls="panelEnlarger" data-tab="enlarger">Enlarger</button>
+        <button id="tabEasel" class="console-tab" role="tab" type="button" aria-selected="false" aria-controls="panelEasel" data-tab="easel">Easel</button>
+      </div>
+
+      <div class="console-body">
+        <div id="panelChemistry" class="tab-panel" role="tabpanel" aria-labelledby="tabChemistry">
+          <div class="panel-heading">
+            <h2>Film stock &amp; bath</h2>
+            <span class="panel-hint">8 processes</span>
+          </div>
+          <div id="processGrid" class="process-grid" role="radiogroup" aria-label="Film stock and chemical process"></div>
+        </div>
+
+        <div id="panelEnlarger" class="tab-panel" role="tabpanel" aria-labelledby="tabEnlarger" hidden>
+          <div class="panel-heading">
+            <h2>Enlarger head</h2>
+            <button id="resetEnlarger" class="inline-reset" type="button">Reset dials</button>
+          </div>
+          <div class="dial-list">
+            <label class="dial-row" for="dialExposure">
+              <span class="dial-meta"><span>Exposure</span><output id="valExposure" for="dialExposure">+0.0 EV</output></span>
+              <input id="dialExposure" type="range" min="-2" max="2" step="0.1" value="0">
+            </label>
+            <label class="dial-row" for="dialContrast">
+              <span class="dial-meta"><span>Contrast filter</span><output id="valContrast" for="dialContrast">G2.5</output></span>
+              <input id="dialContrast" type="range" min="0" max="5" step="0.25" value="2.5">
+            </label>
+            <label class="dial-row" for="dialHighlights">
+              <span class="dial-meta"><span>Highlights</span><output id="valHighlights" for="dialHighlights">0</output></span>
+              <input id="dialHighlights" type="range" min="-100" max="100" step="1" value="0">
+            </label>
+            <label class="dial-row" for="dialShadows">
+              <span class="dial-meta"><span>Shadows</span><output id="valShadows" for="dialShadows">0</output></span>
+              <input id="dialShadows" type="range" min="-100" max="100" step="1" value="0">
+            </label>
+            <label class="dial-row" for="dialWarmth">
+              <span class="dial-meta"><span>Warmth</span><output id="valWarmth" for="dialWarmth">0</output></span>
+              <input id="dialWarmth" type="range" min="-100" max="100" step="1" value="0">
+            </label>
+            <label class="dial-row" for="dialGrain">
+              <span class="dial-meta"><span>Film grain</span><output id="valGrain" for="dialGrain">12</output></span>
+              <input id="dialGrain" type="range" min="0" max="100" step="1" value="12">
+            </label>
+            <label class="dial-row" for="dialVignette">
+              <span class="dial-meta"><span>Lens vignette</span><output id="valVignette" for="dialVignette">10</output></span>
+              <input id="dialVignette" type="range" min="0" max="100" step="1" value="10">
+            </label>
+          </div>
+        </div>
+
+        <div id="panelEasel" class="tab-panel" role="tabpanel" aria-labelledby="tabEasel" hidden>
+          <div class="panel-heading">
+            <h2>Print frame</h2>
+            <span class="panel-hint">WYSIWYG border</span>
+          </div>
+          <div id="frameGrid" class="frame-grid" role="radiogroup" aria-label="Print frame format"></div>
+
+          <div class="panel-heading easel-subhead">
+            <h2>Negative crop</h2>
+            <span id="captionHint" class="panel-hint">Drag photo to frame</span>
+          </div>
+          <div class="dial-list">
+            <label class="dial-row" for="dialZoom">
+              <span class="dial-meta"><span>Magnification</span><output id="valZoom" for="dialZoom">1.0×</output></span>
+              <input id="dialZoom" type="range" min="1" max="3" step="0.02" value="1">
+            </label>
+          </div>
+          <div class="easel-actions">
+            <button id="fit" class="tool-btn" type="button">Fit whole photo</button>
+            <button id="rotate" class="tool-btn" type="button">
+              <span class="icon-slot" data-icon="rotate" aria-hidden="true"></span>
+              <span>Rotate 90°</span>
+            </button>
+            <button id="replace" class="tool-btn tool-btn-wide" type="button">
+              <span class="icon-slot" data-icon="photo" aria-hidden="true"></span>
+              <span>Change photo</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="console-footer">
+        <button id="make" class="develop-btn" type="button">
+          <span class="shutter-dot" aria-hidden="true"></span>
+          <span>Develop print</span>
+        </button>
+        <p class="develop-hint">Saves locally to Contact sheet · Ctrl/⌘+Enter</p>
+      </div>
+    </aside>
+  </main>
+
+  <section id="saved" class="contact-sheet" hidden aria-label="Contact sheet archive">
+    <div class="sheet-header">
+      <div>
+        <h2>Contact sheet</h2>
+        <p id="sheetMeta" class="sheet-meta">Saved prints in this browser</p>
+      </div>
+      <div class="sheet-actions">
+        <button id="add" class="primary-btn compact-btn" type="button">
+          <span class="icon-slot" data-icon="plus" aria-hidden="true"></span>
+          <span>New print</span>
+        </button>
+        <button id="return" class="nav-pill" type="button">Done</button>
+      </div>
+    </div>
+    <div id="grid" class="sheet-grid"></div>
+    <div id="empty" class="sheet-empty">
+      <p>No prints on this contact sheet yet.</p>
+      <p class="sheet-empty-sub">Develop a photo in the darkroom to archive it here.</p>
+    </div>
+  </section>
+
+  <footer class="site-footer">
+    <button id="details" class="footer-link" type="button">About Scotty Prints Darkroom</button>
+  </footer>
+
+  <dialog id="info">
+    <h2>Scotty Prints Darkroom</h2>
+    <p>Process photos locally with chemical film simulations, enlarger exposure and contrast controls, lens vignette, film grain, and four archival print borders. Everything renders in your browser — nothing is uploaded.</p>
+    <p>Developed prints stay in this browser’s local storage (IndexedDB). Use <strong>E-ink proof</strong> to preview a clamped serpentine dither for a four-color or monochrome display. Physical NFC magnet writing is still unimplemented in this prototype.</p>
+    <button id="closeInfo" class="primary-btn" type="button">Done</button>
+  </dialog>
+
+  <dialog id="proof">
+    <h2>E-ink magnet proof</h2>
+    <div class="proof-toggle" role="group" aria-label="E-ink palette">
+      <button id="proofColor" class="segment-btn active" type="button" aria-pressed="true">4-Color</button>
+      <button id="proofMono" class="segment-btn" type="button" aria-pressed="false">Mono</button>
+    </div>
+    <div class="proof-canvas-wrap">
+      <canvas id="sim" width="240" height="240" aria-label="240 by 240 pixel e-ink dither simulation"></canvas>
+    </div>
+    <p class="dialog-note">Approximate 240 × 240 clamped serpentine dither preview. Only the inner square photo would transfer to a compatible display; magnet writing is currently unavailable.</p>
+    <button id="closeProof" class="primary-btn" type="button">Done</button>
+  </dialog>
+
+  <dialog id="remove">
+    <h2>Delete this print?</h2>
+    <p>This removes the print from your local contact sheet. Your original photo file is untouched.</p>
+    <div class="dialog-row">
+      <button id="cancel" class="secondary-btn" type="button">Cancel</button>
+      <button id="confirmDelete" class="danger-btn" type="button">Delete</button>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <input id="file" type="file" accept="image/*" hidden>
+  <script src="studio.js?v=7"></script>
+</body>
+</html>

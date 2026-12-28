@@ -3,156 +3,530 @@ import PhotosUI
 
 @main
 struct LittlePrint: App {
-    var body: some Scene { WindowGroup { Studio().preferredColorScheme(.light).tint(.black) } }
+    var body: some Scene {
+        WindowGroup {
+            Studio()
+                .preferredColorScheme(.dark)
+                .tint(Color(red: 0.85, green: 0.35, blue: 0.19))
+        }
+    }
+}
+
+private struct ContactSheetCell: View {
+    let url: URL
+    let frameNumber: String
+    let onOpen: () -> Void
+    let onDelete: () -> Void
+    @State private var thumb: UIImage?
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ZStack(alignment: .topTrailing) {
+                Button(action: onOpen) {
+                    Group {
+                        if let thumb {
+                            Image(uiImage: thumb)
+                                .resizable()
+                                .scaledToFit()
+                                .clipShape(RoundedRectangle(cornerRadius: 4))
+                        } else {
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(Color(white: 0.14))
+                                .aspectRatio(1200.0 / 1380.0, contentMode: .fit)
+                                .overlay(ProgressView().scaleEffect(0.75))
+                        }
+                    }
+                    .padding(8)
+                    .background(Color(red: 0.11, green: 0.10, blue: 0.095), in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.09), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+
+                Button(role: .destructive, action: onDelete) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 30, height: 30)
+                        .background(Color.black.opacity(0.78), in: Circle())
+                        .overlay(Circle().stroke(Color.white.opacity(0.14), lineWidth: 1))
+                }
+                .padding(6)
+                .accessibilityLabel("Delete print \(frameNumber)")
+            }
+
+            HStack {
+                Text(frameNumber)
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Color(red: 0.79, green: 0.64, blue: 0.37))
+                Spacer()
+                Text("PRINT")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 4)
+        }
+        .task(id: url) {
+            let targetURL = url
+            thumb = await Task.detached(priority: .utility) {
+                PrintStore.thumbnail(at: targetURL, limit: 480)
+            }.value
+        }
+    }
 }
 
 struct Studio: View {
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @StateObject private var reader = Reader()
+
     @State private var item: PhotosPickerItem?
     @State private var photo: UIImage?
-    @State private var saved:[URL] = []
-    @State private var problem:String?
+    @State private var saved: [URL] = []
+    @State private var demoPrint: UIImage?
+    @State private var safelight = false
+
+    @State private var activeRecipe: DarkroomRecipe = .default
+    @State private var activeFrame: PrintFrame = .instant
+    @State private var activeCaption = ""
+
+    @State private var result: UIImage?
+    @State private var resultURL: URL?
+    @State private var resultFrame: PrintFrame = .instant
+    @State private var sourcePhotoForEdit: UIImage?
+
+    @State private var problem: String?
     @State private var hardware = false
     @State private var confirmProbe = false
-    @State private var deletion:URL?
+    @State private var deletion: URL?
     @State private var loading = false
     @State private var gallery = false
-    @State private var result:UIImage?
-    @State private var simulation:UIImage?
+
+    @State private var simulationColor: UIImage?
+    @State private var simulationMono: UIImage?
+    @State private var proofMono = false
     @State private var showingInk = false
     @State private var developed = false
-    @Environment(\.accessibilityReduceMotion) private var reduced
 
-    func reload() {
-        do {saved = try PrintStore.all()}
-        catch {problem = "Can’t access saved prints. Check the shared App Group."}
+    private var backdrop: Color {
+        safelight
+            ? Color(red: 0.098, green: 0.047, blue: 0.039)
+            : Color(red: 0.075, green: 0.070, blue: 0.067)
     }
-    func save(_ image:UIImage) {
+
+    private func reload() {
         do {
-            try PrintStore.save(image)
+            saved = try PrintStore.all()
+        } catch {
+            problem = "Can’t access saved prints. Check the shared App Group."
+        }
+    }
+
+    private func saveDeveloped(
+        _ image: UIImage,
+        recipe: DarkroomRecipe,
+        frame: PrintFrame,
+        caption: String
+    ) {
+        do {
+            let url = try PrintStore.save(image)
             developed = false
+            sourcePhotoForEdit = photo
+            activeRecipe = recipe
+            activeFrame = frame
+            activeCaption = caption
             result = image
+            resultURL = url
+            resultFrame = frame
             photo = nil
             item = nil
             reload()
-        } catch {problem = "Couldn’t save. Check storage and App Groups."}
+        } catch {
+            problem = "Couldn’t save. Check storage and App Groups."
+        }
     }
+
+    private func openEinkProof(for image: UIImage, frame: PrintFrame) {
+        proofMono = false
+        simulationColor = nil
+        simulationMono = nil
+        showingInk = true
+        Task.detached(priority: .userInitiated) {
+            let square = DarkroomEngine.innerSquare(from: image, frame: frame) ?? image
+            let colorImg = Ink.render(square, mono: false)
+            let monoImg = Ink.render(square, mono: true)
+            await MainActor.run {
+                simulationColor = colorImg
+                simulationMono = monoImg
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 if let photo {
-                    Proof(image:photo,save:save).id(ObjectIdentifier(photo))
+                    Proof(
+                        image: photo,
+                        initialRecipe: activeRecipe,
+                        initialFrame: activeFrame,
+                        initialCaption: activeCaption,
+                        onDevelop: saveDeveloped
+                    )
+                    .id(ObjectIdentifier(photo))
                 } else if let result {
-                    VStack(spacing:26) {
-                        Image(uiImage:result).resizable().scaledToFit()
-                            .shadow(color:.black.opacity(0.18),radius:14,y:10)
-                            .rotationEffect(.degrees(-2)).opacity(developed ? 1 : 0.12)
-                            .onAppear {withAnimation(.easeOut(duration:reduced ? 0 : 1.35)){developed=true}}
-                        ShareLink(item:Image(uiImage:result),preview:SharePreview("Scotty Prints",image:Image(uiImage:result))) {
-                            Label("Share print",systemImage:"square.and.arrow.up").frame(maxWidth:.infinity,minHeight:44)
-                        }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                        Button("Preview e-ink") {
-                            let square = result.cgImage.flatMap { $0.cropping(to:CGRect(x:60,y:60,width:1080,height:1080)) }
-                            if let square {simulation=Ink.render(UIImage(cgImage:square),mono:false)}
-                            showingInk=true
+                    VStack(spacing: 22) {
+                        Image(uiImage: result)
+                            .resizable()
+                            .scaledToFit()
+                            .clipShape(RoundedRectangle(cornerRadius: 3))
+                            .shadow(color: .black.opacity(0.6), radius: 22, y: 12)
+                            .rotationEffect(.degrees(-1.5))
+                            .opacity(developed ? 1 : 0.1)
+                            .onAppear {
+                                withAnimation(.easeOut(duration: reduced ? 0 : 1.35)) {
+                                    developed = true
+                                }
+                            }
+
+                        if let resultURL {
+                            ShareLink(
+                                item: resultURL,
+                                preview: SharePreview("Scotty Prints", image: Image(uiImage: result))
+                            ) {
+                                Label("Share print", systemImage: "square.and.arrow.up")
+                                    .frame(maxWidth: .infinity, minHeight: 46)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .buttonBorderShape(.capsule)
+                            .tint(.white)
+                            .foregroundStyle(.black)
+                        } else {
+                            ShareLink(
+                                item: Image(uiImage: result),
+                                preview: SharePreview("Scotty Prints", image: Image(uiImage: result))
+                            ) {
+                                Label("Share print", systemImage: "square.and.arrow.up")
+                                    .frame(maxWidth: .infinity, minHeight: 46)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .buttonBorderShape(.capsule)
+                            .tint(.white)
+                            .foregroundStyle(.black)
                         }
-                    }.padding(30)
+
+                        HStack(spacing: 12) {
+                            if sourcePhotoForEdit != nil {
+                                Button("Edit in darkroom") {
+                                    photo = sourcePhotoForEdit
+                                    self.result = nil
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(.white)
+                            }
+                            Button("E-ink proof") {
+                                openEinkProof(for: result, frame: resultFrame)
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(.white)
+                        }
+
+                        PhotosPicker(selection: $item, matching: .images) {
+                            Label("New print", systemImage: "photo")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.top, 4)
+                    }
+                    .padding(26)
                 } else if gallery {
-                    LazyVStack(spacing:18) {
-                        if saved.isEmpty {Text("Your prints will appear here.").foregroundStyle(.secondary)}
-                        else {
-                            HStack {Text("My prints").font(.title2.bold());Spacer()}
-                            ForEach(saved,id:\.self) { url in
-                                if let picture = UIImage(contentsOfFile:url.path) {
-                                    Image(uiImage:picture).interpolation(.none).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius:6))
-                                    HStack {
-                                        ShareLink(item:Image(uiImage:picture),preview:SharePreview("Scotty Prints",image:Image(uiImage:picture))) {
-                                            Label("Share image",systemImage:"square.and.arrow.up")
-                                        }
-                                        Spacer()
-                                        Button(role:.destructive) {deletion=url} label:{ Image(systemName:"trash") }.accessibilityLabel("Delete print")
-                                    }.padding(.bottom,12)
+                    VStack(alignment: .leading, spacing: 18) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Contact sheet")
+                                    .font(.title2.bold())
+                                Text(saved.count == 1 ? "1 saved print" : "\(saved.count) saved prints")
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                        }
+
+                        if saved.isEmpty {
+                            Text("No prints on this contact sheet yet.")
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .center)
+                                .padding(.vertical, 60)
+                        } else {
+                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 18) {
+                                ForEach(Array(saved.enumerated()), id: \.element) { idx, url in
+                                    let frameNum = String(format: "%02d", saved.count - idx)
+                                    ContactSheetCell(
+                                        url: url,
+                                        frameNumber: frameNum,
+                                        onOpen: {
+                                            Task.detached(priority: .userInitiated) {
+                                                let loaded = UIImage(contentsOfFile: url.path)
+                                                await MainActor.run {
+                                                    if let loaded {
+                                                        sourcePhotoForEdit = nil
+                                                        result = loaded
+                                                        resultURL = url
+                                                        resultFrame = loaded.size.width == loaded.size.height ? .borderless : .instant
+                                                        developed = true
+                                                        gallery = false
+                                                    } else {
+                                                        problem = "Couldn’t open saved print."
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onDelete: { deletion = url }
+                                    )
                                 }
                             }
                         }
-                    }.padding()
-                } else if let demo = UIImage(named:"coast.jpg") {
-                    VStack(spacing:36) {
-                        Image(uiImage:PrintStore.framed(PrintStore.square(demo,fit:false,shift:.zero),caption:"Pacific Coast"))
-                            .resizable().scaledToFit().shadow(color:.black.opacity(0.17),radius:14,y:10).rotationEffect(.degrees(-5))
-                        Button("Try this photo"){photo=demo}
-                    }.padding(38)
-                }
-            }
-            .background(Color(red:0.954,green:0.95,blue:0.93))
-            .sheet(isPresented:$showingInk){
-                VStack(spacing:20){
-                    if let simulation {Image(uiImage:simulation).interpolation(.none).resizable().scaledToFit()}
-                    Text("Four-color preview only. Magnet writing is unavailable.").foregroundStyle(.secondary)
-                    Button("Done"){showingInk=false}
-                }.padding()
-            }
-            .safeAreaInset(edge:.bottom) {
-                VStack(spacing:10){
-                    if loading {ProgressView()}
-                    PhotosPicker(selection:$item,matching:.images) {
-                        Label(photo == nil ? (result == nil ? "Choose a photo" : "New print") : "Change photo",systemImage:"photo").frame(maxWidth:.infinity)
-                    }.buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule)
+                    }
+                    .padding(20)
+                } else {
+                    VStack(spacing: 28) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(Color(red: 0.14, green: 0.13, blue: 0.12))
+                                .aspectRatio(1200.0 / 1380.0, contentMode: .fit)
+                                .rotationEffect(.degrees(6))
+                                .offset(x: 10, y: 6)
+                                .shadow(color: .black.opacity(0.45), radius: 16, y: 8)
 
-                }.padding().background(.regularMaterial)
+                            if let demoPrint {
+                                Image(uiImage: demoPrint)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .clipShape(RoundedRectangle(cornerRadius: 3))
+                                    .rotationEffect(.degrees(-4))
+                                    .shadow(color: .black.opacity(0.6), radius: 22, y: 12)
+                            } else {
+                                RoundedRectangle(cornerRadius: 3)
+                                    .fill(Color(red: 0.18, green: 0.16, blue: 0.15))
+                                    .aspectRatio(1200.0 / 1380.0, contentMode: .fit)
+                                    .rotationEffect(.degrees(-4))
+                                    .overlay(ProgressView())
+                            }
+                        }
+                        .padding(.horizontal, 34)
+
+                        VStack(spacing: 12) {
+                            Text("Load a digital negative, dial chemistry and exposure, then develop an archival print.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 12)
+
+                            Button("Try sample photo") {
+                                if let demo = UIImage(named: "coast.jpg") {
+                                    activeRecipe = .default
+                                    activeFrame = .instant
+                                    activeCaption = "Pacific Coast"
+                                    photo = demo
+                                }
+                            }
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Color(red: 0.79, green: 0.64, blue: 0.37))
+                        }
+                    }
+                    .padding(.vertical, 30)
+                    .padding(.horizontal, 18)
+                }
             }
-            .navigationTitle("Scotty Prints").navigationBarTitleDisplayMode(.inline)
+            .background(backdrop.ignoresSafeArea())
+            .safeAreaInset(edge: .bottom) {
+                if photo == nil && result == nil && !gallery {
+                    VStack(spacing: 10) {
+                        if loading { ProgressView() }
+                        PhotosPicker(selection: $item, matching: .images) {
+                            Label("Choose a photo", systemImage: "photo")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .buttonBorderShape(.capsule)
+                        .tint(.white)
+                        .foregroundStyle(.black)
+                    }
+                    .padding()
+                    .background(.ultraThinMaterial)
+                }
+            }
+            .navigationTitle("Scotty Prints")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement:.topBarTrailing) {
-                    Menu {
-                        Button("My prints"){gallery=true;photo=nil;item=nil;result=nil;reload()}
-                        Button("Magnet diagnostics"){hardware=true}
-                    } label: {Image(systemName:"ellipsis.circle")}
-                }
                 if photo != nil || result != nil || gallery {
-                    ToolbarItem(placement:.topBarLeading) {Button("Close"){photo=nil;item=nil;result=nil;gallery=false}}
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Close") {
+                            photo = nil
+                            item = nil
+                            result = nil
+                            resultURL = nil
+                            sourcePhotoForEdit = nil
+                            gallery = false
+                        }
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    HStack(spacing: 4) {
+                        Button {
+                            safelight.toggle()
+                        } label: {
+                            Image(systemName: safelight ? "lightbulb.fill" : "lightbulb")
+                                .foregroundStyle(safelight ? Color(red: 0.90, green: 0.30, blue: 0.16) : .primary)
+                        }
+                        .accessibilityLabel(safelight ? "Disable safelight mode" : "Enable safelight mode")
+
+                        Menu {
+                            Button("Contact sheet") {
+                                gallery = true
+                                photo = nil
+                                item = nil
+                                result = nil
+                                resultURL = nil
+                                reload()
+                            }
+                            Button("Magnet diagnostics") {
+                                hardware = true
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                    }
                 }
             }
-            .sheet(isPresented:$hardware) {
+            .sheet(isPresented: $showingInk) {
+                NavigationStack {
+                    VStack(spacing: 20) {
+                        Picker("Palette", selection: $proofMono) {
+                            Text("4-Color").tag(false)
+                            Text("Mono").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+
+                        let activeSim = proofMono ? simulationMono : simulationColor
+                        if let activeSim {
+                            Image(uiImage: activeSim)
+                                .interpolation(.none)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(maxWidth: 280, maxHeight: 280)
+                                .padding(12)
+                                .background(Color(white: 0.08), in: RoundedRectangle(cornerRadius: 12))
+                        } else {
+                            ProgressView("Rendering dither…")
+                                .frame(width: 260, height: 260)
+                        }
+
+                        Text("Approximate 240 × 240 clamped serpentine dither preview. Only the inner square photo would transfer to a compatible display; magnet writing is unavailable.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding()
+                    .navigationTitle("E-ink proof")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showingInk = false }
+                        }
+                    }
+                }
+                .presentationDetents([.medium, .large])
+            }
+            .sheet(isPresented: $hardware) {
                 NavigationStack {
                     List {
                         Section {
-                            Button("Inspect NFC tag"){reader.scan()}.disabled(reader.busy)
-                            Button("Check Fudan display"){confirmProbe=true}.disabled(reader.busy)
-                                .alert("Check this magnet?",isPresented:$confirmProbe) {
-                                    Button("Cancel",role:.cancel){}
-                                    Button("Run one query"){reader.scan(checkBoard:true)}
+                            Button("Inspect NFC tag") { reader.scan() }
+                                .disabled(reader.busy)
+                            Button("Check Fudan display") { confirmProbe = true }
+                                .disabled(reader.busy)
+                                .alert("Check this magnet?", isPresented: $confirmProbe) {
+                                    Button("Cancel", role: .cancel) {}
+                                    Button("Run one query") { reader.scan(checkBoard: true) }
                                 } message: {
                                     Text("Only use with your magnet. D1 reads configuration on compatible FMSC boards. Its behavior on this model is unverified. No photo or refresh request will be sent.")
                                 }
-                            if let result = reader.message {
-                                Text(result).textSelection(.enabled)
-                                ShareLink(item:result){Label("Share report",systemImage:"square.and.arrow.up")}
+                            if let report = reader.message {
+                                Text(report)
+                                    .font(.system(.footnote, design: .monospaced))
+                                    .textSelection(.enabled)
+                                ShareLink(item: report) {
+                                    Label("Share report", systemImage: "square.and.arrow.up")
+                                }
                             }
-                        } footer: {Text("Inspect detects a tag. The separate Fudan check requests display information. Neither confirms image transfer.")}
-                    }.navigationTitle("Magnet diagnostics").navigationBarTitleDisplayMode(.inline)
-                    .toolbar {ToolbarItem(placement:.confirmationAction){Button("Done"){hardware=false}}}
-                }.presentationDetents([.medium,.large])
+                        } footer: {
+                            Text("Inspect detects a tag. The separate Fudan check requests display information. Neither confirms image transfer.")
+                        }
+                    }
+                    .navigationTitle("Magnet diagnostics")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { hardware = false }
+                        }
+                    }
+                }
+                .presentationDetents([.medium, .large])
             }
-            .task(id:item) {
-                guard let item else {loading=false;return}
-                loading=true
-                let data = try? await item.loadTransferable(type:Data.self)
-                guard !Task.isCancelled else {return}
-                loading=false
-                if let data,let image=PrintStore.decode(data) {photo=image;result=nil;gallery=false}
-                else {problem="Couldn’t open the photo. Try another image."}
+            .task {
+                if demoPrint == nil, let demo = UIImage(named: "coast.jpg") {
+                    demoPrint = await Task.detached(priority: .utility) {
+                        PrintStore.framed(
+                            PrintStore.square(demo, fit: false, shift: .zero),
+                            caption: "Pacific Coast"
+                        )
+                    }.value
+                }
             }
-            .onAppear {reload()}
-            .onChange(of:phase) {if phase == .active {reload()}}
-            .alert("Scotty Prints",isPresented:Binding(get:{problem != nil},set:{if !$0 {problem=nil}})) {
-                Button("OK"){problem=nil}
-            } message:{Text(problem ?? "")}
-            .confirmationDialog("Delete this saved print?",isPresented:Binding(get:{deletion != nil},set:{if !$0 {deletion=nil}}),titleVisibility:.visible){
-                Button("Delete",role:.destructive){
-                    if let url=deletion {
-                        do {try FileManager.default.removeItem(at:url);reload()} catch {problem="Couldn’t delete this copy."}
+            .task(id: item) {
+                guard let item else {
+                    loading = false
+                    return
+                }
+                loading = true
+                let data = try? await item.loadTransferable(type: Data.self)
+                guard !Task.isCancelled else { return }
+                loading = false
+                if let data, let image = PrintStore.decode(data) {
+                    activeRecipe = .default
+                    activeFrame = .instant
+                    activeCaption = ""
+                    photo = image
+                    result = nil
+                    resultURL = nil
+                    gallery = false
+                } else {
+                    problem = "Couldn’t open the photo. Try another image."
+                }
+            }
+            .onAppear { reload() }
+            .onChange(of: phase) {
+                if phase == .active { reload() }
+            }
+            .alert("Scotty Prints", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+                Button("OK") { problem = nil }
+            } message: {
+                Text(problem ?? "")
+            }
+            .confirmationDialog(
+                "Delete this saved print?",
+                isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
+                titleVisibility: .visible
+            ) {
+                Button("Delete", role: .destructive) {
+                    if let url = deletion {
+                        do {
+                            try FileManager.default.removeItem(at: url)
+                            reload()
+                        } catch {
+                            problem = "Couldn’t delete this copy."
+                        }
                     }
                 }
             }

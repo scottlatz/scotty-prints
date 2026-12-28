@@ -74,8 +74,22 @@ targets:
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).Editor
           NSExtensionAttributes:
             PHSupportedMediaTypes: [Image]
+  LittlePrintTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [UnitTests]
+    dependencies:
+      - target: LittlePrint
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: xyz.latz.LittlePrint.Tests
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   LittlePrint:
     build:
       targets:
         LittlePrint: all
+        LittlePrintTests: [test]
+    test:
+      targets:
+        - LittlePrintTests

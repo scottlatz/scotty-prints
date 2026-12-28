@@ -1,0 +1,44 @@
+name: iOS Build & Test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Run check.sh (BoardCheck fixtures, XcodeGen, unsigned Simulator build)
+        run: cd ios && ./check.sh
+
+      - name: Run iOS Simulator unit tests
+        run: |
+          DEST=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          data = json.load(sys.stdin)['devices']
+          for runtime, devs in sorted(data.items(), reverse=True):
+              if 'iOS' not in runtime:
+                  continue
+              for d in devs:
+                  if d.get('isAvailable') and 'iPhone' in d['name']:
+                      print('id=' + d['udid'])
+                      sys.exit(0)
+          sys.exit(1)
+          ")
+          echo "Using simulator destination: $DEST"
+          xcodebuild \
+            -project ios/LittlePrint.xcodeproj \
+            -scheme LittlePrint \
+            -destination "$DEST" \
+            CODE_SIGNING_ALLOWED=NO \
+            test
