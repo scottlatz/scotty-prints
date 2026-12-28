@@ -50,11 +50,52 @@ const DEFAULT_RECIPE = {
   vignette: 10,
 };
 
-const EINK_PALETTE = [
-  [30, 32, 30],     // Ink black
-  [248, 244, 226],  // Warm white paper
-  [199, 46, 31],    // Oxide red
-  [250, 198, 48],   // Mustard yellow
+const EINK_PALETTES = {
+  bw: [
+    [30, 32, 30],     // Black
+    [248, 244, 226],  // Warm white
+  ],
+  bwr: [
+    [30, 32, 30],
+    [248, 244, 226],
+    [199, 46, 31],    // Oxide red
+  ],
+  bwry: [
+    [30, 32, 30],
+    [248, 244, 226],
+    [250, 198, 48],   // Mustard yellow
+    [199, 46, 31],    // Oxide red
+  ],
+  spectra6: [
+    [25, 25, 25],
+    [244, 242, 236],
+    [242, 202, 42],
+    [196, 42, 30],
+    [36, 78, 168],
+    [46, 128, 68],
+  ],
+};
+
+const PALETTE_LABELS = {
+  bw: 'Mono (B&W)',
+  bwr: '3-Color (BWR)',
+  bwry: '4-Color (BWRY)',
+  spectra6: '6-Color (Spectra 6)',
+};
+
+const RFID_FRAMES = [
+  { id: 'vidabay-400', label: 'VidaBay Snap (400×400 BWRY)', width: 400, height: 400, palette: 'bwry' },
+  { id: 'vidabay-240', label: 'VidaBay Legacy (240×240 BWRY)', width: 240, height: 240, palette: 'bwry' },
+  { id: 'gooddisplay-154-bwry', label: 'Good Display / Hipoink 1.54" (200×200 BWRY)', width: 200, height: 200, palette: 'bwry' },
+  { id: 'xteink-253-bwry', label: 'Xteink / Hipoink 2.53" (428×428 BWRY)', width: 428, height: 428, palette: 'bwry' },
+  { id: 'reink-370-bwry', label: 'Reink Case C1 3.7" (240×416 BWRY)', width: 240, height: 416, palette: 'bwry' },
+  { id: 'ezsign-213-bwry', label: 'EZ Sign 2.13" (250×122 BWRY)', width: 250, height: 122, palette: 'bwry' },
+  { id: 'ezsign-290-bwry', label: 'EZ Sign 2.9" (296×128 BWRY)', width: 296, height: 128, palette: 'bwry' },
+  { id: 'ezsign-420-bwry', label: 'EZ Sign 4.2" (400×300 BWRY)', width: 400, height: 300, palette: 'bwry' },
+  { id: 'gooddisplay-360-s6', label: 'Good Display 3.6" Spectra 6 (400×600 6-Color)', width: 400, height: 600, palette: 'spectra6' },
+  { id: 'waveshare-154-bwry', label: 'Waveshare 1.54" Keychain (200×200 BWRY)', width: 200, height: 200, palette: 'bwry' },
+  { id: 'waveshare-270', label: 'Waveshare 2.7" (176×264 B&W)', width: 176, height: 264, palette: 'bw' },
+  { id: 'waveshare-420', label: 'Waveshare 4.2" (400×300 B&W)', width: 400, height: 300, palette: 'bw' },
 ];
 
 function clampByte(v) {
@@ -62,11 +103,14 @@ function clampByte(v) {
 }
 
 /**
- * Clamped serpentine Floyd-Steinberg dithering for 4-color or monochrome e-ink.
- * Clamps working channels to [0, 255] and damps error to prevent out-of-gamut streaking.
+ * Clamped serpentine Floyd-Steinberg dithering for BW, BWR, BWRY, or Spectra 6 e-ink palettes.
+ * Accepts boolean `mono` or palette ID string ('bw', 'bwr', 'bwry', 'spectra6').
  */
-function ditherEInk(data, width, height, mono) {
-  const palette = mono ? EINK_PALETTE.slice(0, 2) : EINK_PALETTE;
+function ditherEInk(data, width, height, paletteOrMono) {
+  const paletteKey = typeof paletteOrMono === 'string'
+    ? (EINK_PALETTES[paletteOrMono] ? paletteOrMono : 'bwry')
+    : (paletteOrMono ? 'bw' : 'bwry');
+  const palette = EINK_PALETTES[paletteKey];
   const work = Float32Array.from(data);
   const damping = 0.85;
 
@@ -330,6 +374,7 @@ const state = {
   outputMeta: null,
   canEditSource: false,
   proofMono: false,
+  proofFrameId: 'vidabay-400',
   serial: 0,
   rafId: 0,
   toastTimer: 0,
@@ -867,39 +912,85 @@ function renderFullPrint() {
 
 /* E-Ink Proof Modal */
 
+function getProofFrame(id) {
+  return RFID_FRAMES.find((f) => f.id === id) || RFID_FRAMES[0];
+}
+
 function renderEinkProof() {
   const sim = $('sim');
+  const target = getProofFrame(state.proofFrameId);
+  const w = target.width;
+  const h = target.height;
+  sim.width = w;
+  sim.height = h;
   const sctx = sim.getContext('2d');
   const img = $('developedImg');
   const frameId = state.outputMeta?.frame || state.frame;
 
   sctx.fillStyle = '#f8f4e2';
-  sctx.fillRect(0, 0, 240, 240);
+  sctx.fillRect(0, 0, w, h);
+
+  let sx = 0;
+  let sy = 0;
+  let sw = 0;
+  let sh = 0;
+  let srcEl = canvas;
 
   if (state.mode === 'ready' && img.naturalWidth > 0) {
+    srcEl = img;
     if (frameId === 'mat') {
-      sctx.drawImage(img, 120, 100, 960, 960, 0, 0, 240, 240);
+      sx = 120; sy = 100; sw = 960; sh = 960;
     } else if (frameId === 'film') {
-      sctx.drawImage(img, 60, 110, 1080, 1080, 0, 0, 240, 240);
+      sx = 60; sy = 110; sw = 1080; sh = 1080;
     } else if (frameId === 'borderless') {
-      sctx.drawImage(img, 0, 0, img.naturalWidth, img.naturalHeight, 0, 0, 240, 240);
+      sx = 0; sy = 0; sw = img.naturalWidth; sh = img.naturalHeight;
     } else if (img.naturalWidth >= 1200 && img.naturalHeight >= 1380) {
-      sctx.drawImage(img, 60, 60, 1080, 1080, 0, 0, 240, 240);
+      sx = 60; sy = 60; sw = 1080; sh = 1080;
     } else {
-      sctx.drawImage(img, 0, 0, img.naturalWidth, img.naturalHeight, 0, 0, 240, 240);
+      sx = 0; sy = 0; sw = img.naturalWidth; sh = img.naturalHeight;
     }
   } else {
-    sctx.drawImage(canvas, 0, 0, 240, 240);
+    sx = 0; sy = 0; sw = canvas.width; sh = canvas.height;
   }
 
-  const imData = sctx.getImageData(0, 0, 240, 240);
-  ditherEInk(imData.data, 240, 240, state.proofMono);
+  // Aspect-fill source square into target panel dimensions (no stretching)
+  const srcAspect = sw / Math.max(1, sh);
+  const dstAspect = w / Math.max(1, h);
+  let cx = sx;
+  let cy = sy;
+  let cw = sw;
+  let ch = sh;
+  if (srcAspect > dstAspect) {
+    cw = sh * dstAspect;
+    cx = sx + (sw - cw) / 2;
+  } else if (srcAspect < dstAspect) {
+    ch = sw / dstAspect;
+    cy = sy + (sh - ch) / 2;
+  }
+  sctx.drawImage(srcEl, cx, cy, cw, ch, 0, 0, w, h);
+
+  const activePalette = state.proofMono ? 'bw' : target.palette;
+  const imData = sctx.getImageData(0, 0, w, h);
+  ditherEInk(imData.data, w, h, activePalette);
   sctx.putImageData(imData, 0, 0);
 
+  const colorBtnLabel = target.palette === 'spectra6'
+    ? '6-Color'
+    : target.palette === 'bwr'
+      ? '3-Color'
+      : target.palette === 'bw'
+        ? 'Native B&W'
+        : '4-Color';
+  $('proofColor').textContent = colorBtnLabel;
   $('proofColor').classList.toggle('active', !state.proofMono);
   $('proofColor').setAttribute('aria-pressed', String(!state.proofMono));
   $('proofMono').classList.toggle('active', state.proofMono);
   $('proofMono').setAttribute('aria-pressed', String(state.proofMono));
+
+  const proofModeNote = target.id === 'gooddisplay-360-s6'
+    ? 'Proof-only until extended color plane write is verified on device.'
+    : 'Direct NFC transfer supported in the iOS app.';
+  $('proofMeta').textContent = `${w} × ${h} · ${PALETTE_LABELS[activePalette]} · ${proofModeNote}`;
 }
 
 /* IndexedDB Archive (backward compatible with LittlePrintV2 & legacy localStorage) */
@@ -1354,7 +1445,22 @@ $('editAgain').onclick = () => {
 };
 
 // Dialogs
+const proofDeviceSelect = $('proofDevice');
+RFID_FRAMES.forEach((fr) => {
+  const opt = document.createElement('option');
+  opt.value = fr.id;
+  opt.textContent = fr.label;
+  proofDeviceSelect.append(opt);
+});
+proofDeviceSelect.value = state.proofFrameId;
+proofDeviceSelect.onchange = (e) => {
+  state.proofFrameId = e.target.value;
+  state.proofMono = false;
+  renderEinkProof();
+};
+
 $('ink').onclick = () => {
+  proofDeviceSelect.value = state.proofFrameId;
   renderEinkProof();
   $('proof').showModal();
 };

@@ -1,19 +1,40 @@
 # Scotty Prints for iPhone
 
-An unsigned iOS 17+ darkroom development project. Choose a photo or use **Photos → Share → Scotty Prints**. Pan, pinch-zoom, or rotate the negative, pick a film stock and enlarger settings, frame it as Instant, 35mm Film, Gallery Mat, or Borderless, add an optional caption, and choose **Develop print**.
+An iOS 17+ darkroom and multi-frame RFID/NFC e-ink sender (`LittlePrint` identifiers preserved for continuity). Choose a photo or use **Photos → Share → Scotty Prints**. Pan, pinch-zoom, or rotate the negative, pick a film stock and enlarger settings, choose Instant, 35mm Film, Gallery Mat, or Borderless, add an optional caption, and tap **Develop print**.
 
-The Share extension saves the developed print locally and displays a confirmation screen with a direct Share button and Done action. Open **Contact sheet** from the app menu to browse numbered thumbnails (loaded asynchronously), reopen, share, or delete saved prints. Full-resolution prints are rendered off the main thread (`1200×1380` for framed prints, `1080×1080` for borderless), while live panning/zooming runs on GPU-accelerated SwiftUI transforms.
+From any developed print, tap **Send to RFID frame** to preview the exact hardware-resolution, clamped serpentine dither of the inner photo (never the decorative border) and send it over Core NFC using **Auto-detect** or a chosen frame profile:
 
-**E-ink proof** simulates the inner square photo at `240×240` with clamped serpentine Floyd-Steinberg dithering (4-Color or Mono). The **Finish** Photos editing extension applies the darkroom film stocks and e-ink looks directly inside Photos while remaining backward-compatible with v1 adjustment data.
+- **VidaBay Snap (`00 4A`)** • `400×400` and legacy `240×240` BWRY (handles firmware `>= 501` trailing packet & passive RF refresh polling).
+- **FMSC / Good Display / Xteink / Reink / EZ Sign (`00 D1` / `F0 D2–D4`)** • Clean-room LZO1X-1 compression (`F0 D3`), raw fallback (`F0 D2`), EZ Sign `00 20` PIN auth, and blocking `F0 D4` refresh to keep the iOS NFC field alive past 20s.
+- **Waveshare ISO-DEP (`CLA 0x74`)** • `1.54"` Keychain (G) BWRY and `2.7"` Rev2.2 (`176×264` inside 296-row RAM).
+- **Waveshare Classic (`CD`)** • `2.7"` (`176×264`) and `4.2"` (`400×300`) over `NFCMiFareTag`.
+- **Good Display 3.6" Spectra 6** • Identify & 6-color proof enabled; direct multi-plane write gated until verified on hardware.
+
+Open **Contact sheet** from the menu for numbered thumbnails (loaded asynchronously), **E-ink proof** to inspect any frame palette (`B&W`, `BWR`, `BWRY`, `Spectra 6`), or **RFID Frames & Diagnostics** to run read-only identification and share redacted transfer logs (no UIDs, serials, or session tokens).
 
 ## Build on a Mac
 
-Install Xcode and XcodeGen. Run `./check.sh` for parser fixtures (including redacted TLV redaction assertions), project generation, and an unsigned simulator build. Open `LittlePrint.xcodeproj` and select the `LittlePrint` scheme. Internal names and storage identifiers remain unchanged for continuity. The display name is **Scotty Prints**.
+Install Xcode and XcodeGen. Run `./check.sh` for host `BoardCheck` fixtures, project generation, and an unsigned Simulator build. Open `LittlePrint.xcodeproj` and select the `LittlePrint` scheme to run `LittlePrintTests` or sign for device.
 
-For device builds use a signing team, unique bundle IDs, and a registered App Group. Update `project.yml` and `Shared/PrintStore.swift` together. Regenerate with `xcodegen generate` after changes. Enable the same group for the `Share` and application targets and **NFC Tag Reading** for the app. Add an app icon before distribution.
+For device builds use your signing team, unique bundle IDs, and registered App Group (updating `project.yml` and `Shared/PrintStore.swift` together), with **NFC Tag Reading** enabled on `LittlePrint` and the same App Group on `LittlePrint` + `Share`.
 
-## Verify
+## TestFlight Upload
 
-Check portrait and landscape photos, drag/pinch-zoom/rotate responsiveness, Fill/Fit, film stock switching, enlarger dials, safelight mode, Hold to Compare, `Edit in darkroom` after developing, long captions, Share extension confirmation on a large HEIC, Contact sheet thumbnail scrolling, cancellation, and deletion. Saved files are local, protected with `.completeFileProtection`, and excluded from backup. Export favorites before uninstalling.
+The project includes a `1024×1024` opaque RGB **App Icon** (`App/Assets.xcassets/AppIcon.appiconset/AppIcon.png`) and `ITSAppUsesNonExemptEncryption: false` in `App/Info.plist`.
 
-Physical display writing is unavailable. See [FIRST-TEST.md](FIRST-TEST.md) for the optional experimental hardware check. The app does not send a photo to the magnet.
+### Option A: Local Xcode
+1. Run `cd ios && xcodegen generate` and open `LittlePrint.xcodeproj`.
+2. Select **Automatically manage signing** and your paid Apple Developer Team on `LittlePrint`, `Share`, and `Finish`.
+3. Select **Any iOS Device (arm64)** → **Product → Archive** → **Distribute App → TestFlight & App Store → Upload**.
+
+### Option B: GitHub Actions (`.github/workflows/testflight.yml`)
+Trigger **Upload to TestFlight** manually (`workflow_dispatch`, standard free `macos-15` runner) after setting these six repository secrets under **Settings → Secrets and variables → Actions**:
+
+| Secret | Description |
+| --- | --- |
+| `APPLE_TEAM_ID` | 10-character Apple Developer Team ID |
+| `ASC_KEY_ID` | App Store Connect API Key ID |
+| `ASC_ISSUER_ID` | App Store Connect API Issuer ID |
+| `ASC_KEY_BASE64` | Base64-encoded `.p8` App Store Connect API private key |
+| `DIST_CERT_BASE64` | Base64-encoded `.p12` Apple Distribution signing certificate |
+| `DIST_CERT_PASSWORD` | Password for the `.p12` certificate |

@@ -101,10 +101,16 @@ struct Studio: View {
     @State private var loading = false
     @State private var gallery = false
 
+    @State private var selectedProofProfile: RFIDFrameProfile = RFIDFrameProfile.catalog[0]
     @State private var simulationColor: UIImage?
     @State private var simulationMono: UIImage?
     @State private var proofMono = false
     @State private var showingInk = false
+
+    @State private var showingTransfer = false
+    @State private var autoDetectFrame = true
+    @State private var transferProfile: RFIDFrameProfile = RFIDFrameProfile.catalog[0]
+    @State private var transferPreview: UIImage?
     @State private var developed = false
 
     private var backdrop: Color {
@@ -147,16 +153,31 @@ struct Studio: View {
 
     private func openEinkProof(for image: UIImage, frame: PrintFrame) {
         proofMono = false
+        showingInk = true
+        renderProofImages(for: image, frame: frame, profile: selectedProofProfile)
+    }
+
+    private func renderProofImages(for image: UIImage, frame: PrintFrame, profile: RFIDFrameProfile) {
         simulationColor = nil
         simulationMono = nil
-        showingInk = true
         Task.detached(priority: .userInitiated) {
             let square = DarkroomEngine.innerSquare(from: image, frame: frame) ?? image
-            let colorImg = Ink.render(square, mono: false)
-            let monoImg = Ink.render(square, mono: true)
+            let colorImg = Ink.dither(square, width: profile.width, height: profile.height, palette: profile.palette)?.preview
+            let monoImg = Ink.dither(square, width: profile.width, height: profile.height, palette: .bw)?.preview
             await MainActor.run {
                 simulationColor = colorImg
                 simulationMono = monoImg
+            }
+        }
+    }
+
+    private func renderTransferPreview(for image: UIImage, frame: PrintFrame, profile: RFIDFrameProfile) {
+        transferPreview = nil
+        Task.detached(priority: .userInitiated) {
+            let square = DarkroomEngine.innerSquare(from: image, frame: frame) ?? image
+            let preview = Ink.dither(square, width: profile.width, height: profile.height, palette: profile.palette)?.preview
+            await MainActor.run {
+                transferPreview = preview
             }
         }
     }
@@ -174,7 +195,7 @@ struct Studio: View {
                     )
                     .id(ObjectIdentifier(photo))
                 } else if let result {
-                    VStack(spacing: 22) {
+                    VStack(spacing: 18) {
                         Image(uiImage: result)
                             .resizable()
                             .scaledToFit()
@@ -188,6 +209,17 @@ struct Studio: View {
                                 }
                             }
 
+                        Button {
+                            showingTransfer = true
+                            renderTransferPreview(for: result, frame: resultFrame, profile: transferProfile)
+                        } label: {
+                            Label("Send to RFID frame", systemImage: "wave.3.right")
+                                .frame(maxWidth: .infinity, minHeight: 46)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
+                        .tint(Color(red: 0.85, green: 0.35, blue: 0.19))
+
                         if let resultURL {
                             ShareLink(
                                 item: resultURL,
@@ -196,10 +228,9 @@ struct Studio: View {
                                 Label("Share print", systemImage: "square.and.arrow.up")
                                     .frame(maxWidth: .infinity, minHeight: 46)
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.bordered)
                             .buttonBorderShape(.capsule)
                             .tint(.white)
-                            .foregroundStyle(.black)
                         } else {
                             ShareLink(
                                 item: Image(uiImage: result),
@@ -208,10 +239,9 @@ struct Studio: View {
                                 Label("Share print", systemImage: "square.and.arrow.up")
                                     .frame(maxWidth: .infinity, minHeight: 46)
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.bordered)
                             .buttonBorderShape(.capsule)
                             .tint(.white)
-                            .foregroundStyle(.black)
                         }
 
                         HStack(spacing: 12) {
@@ -315,7 +345,7 @@ struct Studio: View {
                         .padding(.horizontal, 34)
 
                         VStack(spacing: 12) {
-                            Text("Load a digital negative, dial chemistry and exposure, then develop an archival print.")
+                            Text("Load a digital negative, dial chemistry and exposure, then develop an archival print or tap an RFID e-ink frame.")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
@@ -390,7 +420,7 @@ struct Studio: View {
                                 resultURL = nil
                                 reload()
                             }
-                            Button("Magnet diagnostics") {
+                            Button("RFID Frames & Diagnostics") {
                                 hardware = true
                             }
                         } label: {
@@ -399,11 +429,118 @@ struct Studio: View {
                     }
                 }
             }
+            .sheet(isPresented: $showingTransfer) {
+                NavigationStack {
+                    ScrollView {
+                        VStack(spacing: 18) {
+                            Toggle("Auto-detect frame on tap", isOn: $autoDetectFrame)
+                                .tint(Color(red: 0.85, green: 0.35, blue: 0.19))
+
+                            Picker("Frame profile", selection: $transferProfile) {
+                                ForEach(RFIDFrameProfile.catalog) { profile in
+                                    Text("\(profile.displayTitle) (\(profile.resolutionLabel) \(profile.palette.shortName))")
+                                        .tag(profile)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .onChange(of: transferProfile) {
+                                if let result {
+                                    renderTransferPreview(for: result, frame: resultFrame, profile: transferProfile)
+                                }
+                            }
+
+                            if let transferPreview {
+                                Image(uiImage: transferPreview)
+                                    .interpolation(.none)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(maxWidth: 260, maxHeight: 260)
+                                    .padding(12)
+                                    .background(Color(white: 0.08), in: RoundedRectangle(cornerRadius: 12))
+                            } else {
+                                ProgressView("Preparing panel dither…")
+                                    .frame(height: 220)
+                            }
+
+                            Text(transferProfile.summaryLabel)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+
+                            if !autoDetectFrame && !transferProfile.supportsDirectWrite {
+                                Text("This frame supports proofing and identification only. Extended color plane writing is not yet verified on hardware.")
+                                    .font(.footnote)
+                                    .foregroundStyle(Color(red: 0.90, green: 0.72, blue: 0.42))
+                                    .multilineTextAlignment(.center)
+                            }
+
+                            if reader.busy {
+                                VStack(spacing: 8) {
+                                    ProgressView(value: reader.progress)
+                                    Text(reader.stageText)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+
+                            if let report = reader.message {
+                                Text(report)
+                                    .font(.system(.footnote, design: .monospaced))
+                                    .foregroundStyle(reader.lastTransferSucceeded == true ? .green : .primary)
+                                    .multilineTextAlignment(.center)
+                                    .textSelection(.enabled)
+                                    .padding(12)
+                                    .frame(maxWidth: .infinity)
+                                    .background(Color(white: 0.1), in: RoundedRectangle(cornerRadius: 10))
+                            }
+
+                            Button {
+                                guard let result else { return }
+                                let inner = DarkroomEngine.innerSquare(from: result, frame: resultFrame) ?? result
+                                reader.sendPhoto(inner, preferredProfile: autoDetectFrame ? nil : transferProfile)
+                            } label: {
+                                Label("Tap frame to send", systemImage: "wave.3.right")
+                                    .frame(maxWidth: .infinity, minHeight: 48)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .buttonBorderShape(.capsule)
+                            .tint(Color(red: 0.85, green: 0.35, blue: 0.19))
+                            .disabled(reader.busy || (!autoDetectFrame && !transferProfile.supportsDirectWrite))
+
+                            Text("Hold the top back of your iPhone over the frame antenna. Leave it still until the display refresh finishes (15–30 seconds for 4-color panels). Only the inner photo is sent — never the border or caption.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(20)
+                    }
+                    .navigationTitle("Send to RFID frame")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showingTransfer = false }
+                        }
+                    }
+                }
+                .presentationDetents([.large])
+            }
             .sheet(isPresented: $showingInk) {
                 NavigationStack {
-                    VStack(spacing: 20) {
+                    VStack(spacing: 16) {
+                        Picker("Frame", selection: $selectedProofProfile) {
+                            ForEach(RFIDFrameProfile.catalog) { profile in
+                                Text("\(profile.displayTitle) • \(profile.resolutionLabel)").tag(profile)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .onChange(of: selectedProofProfile) {
+                            if let result {
+                                renderProofImages(for: result, frame: resultFrame, profile: selectedProofProfile)
+                            }
+                        }
+
                         Picker("Palette", selection: $proofMono) {
-                            Text("4-Color").tag(false)
+                            Text(selectedProofProfile.palette.shortName).tag(false)
                             Text("Mono").tag(true)
                         }
                         .pickerStyle(.segmented)
@@ -422,7 +559,7 @@ struct Studio: View {
                                 .frame(width: 260, height: 260)
                         }
 
-                        Text("Approximate 240 × 240 clamped serpentine dither preview. Only the inner square photo would transfer to a compatible display; magnet writing is unavailable.")
+                        Text("\(selectedProofProfile.resolutionLabel) clamped serpentine dither proof (\(proofMono ? "B&W" : selectedProofProfile.palette.displayName)). Only the inner photo transfers over NFC.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -441,18 +578,23 @@ struct Studio: View {
             .sheet(isPresented: $hardware) {
                 NavigationStack {
                     List {
-                        Section {
-                            Button("Inspect NFC tag") { reader.scan() }
+                        Section("Identify & Diagnostics") {
+                            Button("Identify any RFID frame") { reader.identifyAnyFrame() }
                                 .disabled(reader.busy)
-                            Button("Check Fudan display") { confirmProbe = true }
+                            Button("Inspect NFC tag family") { reader.scan() }
+                                .disabled(reader.busy)
+                            Button("Check Fudan D1 only") { confirmProbe = true }
                                 .disabled(reader.busy)
                                 .alert("Check this magnet?", isPresented: $confirmProbe) {
                                     Button("Cancel", role: .cancel) {}
                                     Button("Run one query") { reader.scan(checkBoard: true) }
                                 } message: {
-                                    Text("Only use with your magnet. D1 reads configuration on compatible FMSC boards. Its behavior on this model is unverified. No photo or refresh request will be sent.")
+                                    Text("Only use with your magnet. D1 reads configuration on compatible FMSC boards. No photo or refresh command will be sent.")
                                 }
-                            if let report = reader.message {
+                        }
+
+                        if let report = reader.message {
+                            Section("Latest Result") {
                                 Text(report)
                                     .font(.system(.footnote, design: .monospaced))
                                     .textSelection(.enabled)
@@ -460,11 +602,37 @@ struct Studio: View {
                                     Label("Share report", systemImage: "square.and.arrow.up")
                                 }
                             }
-                        } footer: {
-                            Text("Inspect detects a tag. The separate Fudan check requests display information. Neither confirms image transfer.")
+                        }
+
+                        if let logText = reader.lastTransferLog {
+                            Section("Last Transfer Log (Redacted)") {
+                                Text(logText)
+                                    .font(.system(.caption, design: .monospaced))
+                                    .textSelection(.enabled)
+                                ShareLink(item: logText) {
+                                    Label("Share transfer log", systemImage: "square.and.arrow.up")
+                                }
+                            }
+                        }
+
+                        Section("Supported Families") {
+                            ForEach(RFIDFrameProfile.catalog) { profile in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack {
+                                        Text(profile.displayTitle).font(.subheadline.weight(.medium))
+                                        Spacer()
+                                        Text(profile.supportsDirectWrite ? "Write" : "Proof")
+                                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                            .foregroundStyle(profile.supportsDirectWrite ? .green : .secondary)
+                                    }
+                                    Text(profile.summaryLabel)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
                         }
                     }
-                    .navigationTitle("Magnet diagnostics")
+                    .navigationTitle("RFID Frames")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
