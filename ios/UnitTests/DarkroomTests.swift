@@ -70,22 +70,24 @@ final class DarkroomTests: XCTestCase {
         return (w, h, bytes)
     }
 
-    private func buildFMSCFrame(uid: Data, width: Int, height: Int, colorByte: UInt8, mfg: UInt8 = 0x10, compression: UInt8 = 0x01) -> Data {
+    private func buildFMSCFrame(uid: Data, width: Int, height: Int, colorByte: UInt8, mfg: UInt8 = 0x10, compression: UInt8 = 0x01, includeB3: Bool = true) -> Data {
         var a0 = Data([mfg, 0x00, colorByte])
         a0.append(UInt8((height >> 8) & 0xFF))
         a0.append(UInt8(height & 0xFF))
         a0.append(UInt8((width >> 8) & 0xFF))
         a0.append(UInt8(width & 0xFF))
 
-        let entries: [(UInt8, Data)] = [
+        var entries: [(UInt8, Data)] = [
             (0xC1, uid),
             (0xC0, Data([0x20, 0x1E, 0xA0, 0x01])),
             (0xA0, a0),
             (0xA1, Data([0x01, 0x04, 0x00, 0x01, 0x02, 0x03, 0x00])),
             (0xD1, Data([compression, 0x20, 0, 0, 0, 0, 0])),
-            (0xB1, Data([0x0C])),
-            (0xB3, Data([0x00]))
+            (0xB1, Data([0x0C]))
         ]
+        if includeB3 {
+            entries.append((0xB3, Data([0x00])))
+        }
         var frame = Data()
         for (tag, bytes) in entries {
             frame.append(tag)
@@ -99,6 +101,7 @@ final class DarkroomTests: XCTestCase {
         let uid = Data([0x1D, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07])
         let uidHex = uid.map { String(format: "%02X", Int($0)) }.joined()
         let frame = buildFMSCFrame(uid: uid, width: 400, height: 300, colorByte: 0x31)
+        let minimalFrame = buildFMSCFrame(uid: uid, width: 400, height: 300, colorByte: 0x31, includeB3: false)
 
         let report = BoardCheck.report(frame, uid: uid, sw1: 0x90, sw2: 0)
         XCTAssertTrue(report.contains("layout and tag ID match"))
@@ -114,11 +117,11 @@ final class DarkroomTests: XCTestCase {
         XCTAssertEqual(parsed?.compressionSupported, true)
         XCTAssertEqual(parsed?.hasBattery, false)
 
-        XCTAssertFalse(BoardCheck.report(frame, uid: Data([0x1D, 1, 1, 1, 1, 1, 1]), sw1: 0x90, sw2: 0).contains("layout and tag ID match"))
-        XCTAssertFalse(BoardCheck.report(frame, uid: uid, sw1: 0x6A, sw2: 0).contains("layout and tag ID match"))
-        XCTAssertFalse(BoardCheck.report(frame + frame, uid: uid, sw1: 0x90, sw2: 0).contains("layout and tag ID match"))
-        for i in 0..<frame.count {
-            XCTAssertFalse(BoardCheck.report(Data(frame.prefix(i)), uid: uid, sw1: 0x90, sw2: 0).contains("layout and tag ID match"))
+        XCTAssertFalse(BoardCheck.report(minimalFrame, uid: Data([0x1D, 1, 1, 1, 1, 1, 1]), sw1: 0x90, sw2: 0).contains("layout and tag ID match"))
+        XCTAssertFalse(BoardCheck.report(minimalFrame, uid: uid, sw1: 0x6A, sw2: 0).contains("layout and tag ID match"))
+        XCTAssertFalse(BoardCheck.report(minimalFrame + minimalFrame, uid: uid, sw1: 0x90, sw2: 0).contains("layout and tag ID match"))
+        for i in 0..<minimalFrame.count {
+            XCTAssertFalse(BoardCheck.report(Data(minimalFrame.prefix(i)), uid: uid, sw1: 0x90, sw2: 0).contains("layout and tag ID match"))
         }
 
         var altFrame = Data()

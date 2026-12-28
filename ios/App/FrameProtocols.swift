@@ -194,7 +194,6 @@ enum LZO1X {
         let src = [UInt8](input)
         var ip = 0
         var out = [UInt8]()
-        var state = 0
 
         @inline(__always)
         func readExtended(base: Int) -> Int? {
@@ -226,10 +225,7 @@ enum LZO1X {
             let count = firstByte - 17
             ip += 1
             guard copyLiterals(count) else { return nil }
-            state = count < 4 ? count : 0
             needMatchNext = count < 4
-        } else {
-            needMatchNext = false
         }
 
         while ip < src.count {
@@ -245,7 +241,6 @@ enum LZO1X {
                         count = firstByte + 3
                     }
                     guard copyLiterals(count) else { return nil }
-                    state = 0
                 }
             }
             needMatchNext = false
@@ -316,10 +311,8 @@ enum LZO1X {
             }
             if trailing > 0 {
                 guard copyLiterals(trailing) else { return nil }
-                state = trailing
                 needMatchNext = true
             } else {
-                state = 0
                 needMatchNext = false
             }
         }
