@@ -89,17 +89,17 @@ final class ShareController: UIViewController {
                         .shadow(color: .black.opacity(0.6), radius: 18, y: 10)
 
                     VStack(spacing: 4) {
-                        Label("Saved to Contact Sheet", systemImage: "checkmark.circle.fill")
+                        Label("Photo saved", systemImage: "checkmark.circle.fill")
                             .font(.headline)
                             .foregroundStyle(.white)
-                        Text("Your developed print is stored locally in Scotty Prints.")
+                        Text("Open Saved photos in Scotty Prints to send it to your frame.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                     }
 
                     ShareLink(item: url, preview: SharePreview("Scotty Prints", image: Image(uiImage: output))) {
-                        Label("Share print", systemImage: "square.and.arrow.up")
+                        Label("Share photo", systemImage: "square.and.arrow.up")
                             .frame(maxWidth: .infinity, minHeight: 46)
                     }
                     .buttonStyle(.borderedProminent)
@@ -117,7 +117,7 @@ final class ShareController: UIViewController {
                 .padding(24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(red: 0.075, green: 0.070, blue: 0.067))
-                .navigationTitle("Developed")
+                .navigationTitle("Scotty Prints")
                 .navigationBarTitleDisplayMode(.inline)
             }
             .preferredColorScheme(.dark)
